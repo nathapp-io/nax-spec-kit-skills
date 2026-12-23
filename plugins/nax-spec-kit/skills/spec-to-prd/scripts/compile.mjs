@@ -2,7 +2,8 @@
 // check a PRD edited afterwards still says everything the spec says.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readStories, separateFileLists, uncarriedSections, unplacedLines } from "./spec-text.mjs";
+import { designText, readDesignRules } from "./design-rules.mjs";
+import { readStories, separateFileLists, unplacedLines } from "./spec-text.mjs";
 import {
   applyModifiedFiles,
   applyOutOfScopeFallback,
@@ -241,6 +242,8 @@ export function compilePrd(specText, { feature, repoRoot, project, branch = `fea
   const read = readStories(specContent);
   const declarations = extractSpecStructure(forStructure(specContent, read.mentions));
   assertReadable(read, declarations, findModifiesOverflow(specContent));
+  const design = readDesignRules(specContent, read.stories.map((story) => story.id));
+  if (design.problems.length > 0) throw new Error(design.problems.join("\n"));
   const structure = new Map(declarations.stories.map((story) => [story.id, story]));
 
   const fileLists = separateFileLists(specContent);
@@ -265,7 +268,12 @@ export function compilePrd(specText, { feature, repoRoot, project, branch = `fea
       return {
         id: story.id,
         title: story.title,
-        description: [story.description || story.title, fileNotes("Files to read", toRead), fileNotes("Files to create", toCreate)].filter(Boolean).join("\n\n"),
+        description: [
+          story.description || story.title,
+          designText(design.sections, story.id),
+          fileNotes("Files to read", toRead),
+          fileNotes("Files to create", toCreate),
+        ].filter(Boolean).join("\n\n"),
         acceptanceCriteria: story.criteria,
         tags: [],
         dependencies: [...dependsOn],
@@ -307,7 +315,9 @@ export function compilePrd(specText, { feature, repoRoot, project, branch = `fea
   return {
     prd,
     notes: {
-      sectionsNotCarried: uncarriedSections(specContent),
+      designRules: design.sections.filter((entry) => entry.stories.length > 0).map(({ section, stories }) => ({ section, stories })),
+      backgroundSections: design.sections.filter((entry) => entry.background).map((entry) => entry.section),
+      sectionsNotCarried: design.sections.filter((entry) => !entry.assigned).map((entry) => entry.section),
       textOutsideStories: [...new Set([...read.outside, ...unplacedLines(read.lines, placedTexts)])],
       exclusionsAtLimit: (prd.outOfScope?.length ?? 0) >= MAX_OUT_OF_SCOPE_ITEMS,
       respelledPaths: placed.respelled,
@@ -321,8 +331,10 @@ const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Compare an edited PRD against a fresh compile of its spec. */
 export function checkPrd(specContent, prd, { repoRoot }) {
-  const { prd: compiled } = compilePrd(specContent, { feature: prd.feature, repoRoot, project: prd.project, branch: prd.branchName });
-  const problems = [];
+  const { prd: compiled, notes } = compilePrd(specContent, { feature: prd.feature, repoRoot, project: prd.project, branch: prd.branchName });
+  const problems = notes.sectionsNotCarried.map(
+    (section) => `${section} reaches no story: write "Applies to: US-00N." or "Applies to: background." on the first line under its heading`,
+  );
   const added = [];
   const ids = (list) => (list ?? []).map((story) => story.id);
   if (!same(ids(prd.userStories), ids(compiled.userStories))) {

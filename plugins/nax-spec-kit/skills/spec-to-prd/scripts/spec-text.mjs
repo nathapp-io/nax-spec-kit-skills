@@ -423,14 +423,3 @@ export function separateFileLists(specContent) {
   }
   return { toRead: toRead.join("\n"), toCreate: toCreate.join("\n") };
 }
-
-/** H2 sections whose text has no field in a PRD, so a compile cannot carry it. */
-export function uncarriedSections(specContent) {
-  const lines = specContent.split("\n");
-  const fenced = fencedLineIndices(lines);
-  const carried = /^(?:stories|acceptance criteria|out[\s-]of[\s-]scope|non[\s-]?goals?|not[\s-]in[\s-]scope|summary|motivation)\b/i;
-  return lines
-    .filter((line, index) => !fenced.has(index) && /^##\s+\S/.test(line))
-    .map((line) => line.replace(/^##\s+/, "").trim())
-    .filter((title) => !carried.test(title));
-}

@@ -39,6 +39,7 @@ What problem does this solve? What's broken or missing today?
 Key interfaces, data flow, or architecture decisions.
 Include TypeScript signatures when defining new APIs.
 For CLI tools: specify exit codes, stdout/stderr behavior, and file formats precisely.
+Name the stories each section governs: `### Title (US-001)` or `Applies to: US-001.`
 
 ## Out of Scope
 What this feature deliberately does NOT do — one bullet per deferred item.
@@ -167,6 +168,28 @@ can cite it to close a legitimate finding in a story the waiver never covered.
 spec-review keys on the prefix: prefixed hoists are accepted, unprefixed ones flagged. A
 deferral that genuinely applies feature-wide is written without a prefix — a different,
 and fine, statement.
+
+### Design sections name their stories
+
+A rule that several criteria share, such as a layout, a parsing order or a size limit, belongs in
+a Design section. Say which stories it governs, in the heading or on the first line under it:
+
+```markdown
+### Read credit (US-004)
+
+### Size limits
+
+Applies to: US-001, US-003.
+```
+
+`Applies to: all stories.` covers the whole feature, and `Applies to: background.` marks text that
+explains but binds nobody. A deeper heading follows its parent unless it has its own marker. Text
+directly under `## Design` needs its own marker, and that marker does not reach the sections below.
+
+`spec-to-prd` copies a marked section word for word into each story it names, and its `check` fails
+on an unmarked one. `nax plan` does not read the marker, so there Design prose is still paraphrased
+with no guarantee. Keep the section narrow: every story it names carries all of its text. The marker
+does not replace an AC. A testable behaviour still needs one, and so does an API mandate (Rule 12).
 
 ## Acceptance Criteria Format
 
