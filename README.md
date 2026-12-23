@@ -139,7 +139,7 @@ skills/
     examples/
   spec-to-prd/
     SKILL.md
-    scripts/          # compile-prd.mjs (CLI), compile.mjs, spec-text.mjs
+    scripts/          # compile-prd.mjs (CLI), compile.mjs, spec-text.mjs, design-rules.mjs
     scripts/vendor/   # nax's own spec parsers, generated
 test/                 # tests of the spec-to-prd scripts
 ```
