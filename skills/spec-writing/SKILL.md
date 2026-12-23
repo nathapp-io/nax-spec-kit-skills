@@ -177,6 +177,8 @@ For each missing sub-section the spec requires, ask the user one focused questio
 
 Also **route every constraint captured in Phase 1** — the guide's § Constraint routing table is the SSOT: a feature-scoped prohibition → a `## Out of Scope` bullet; a testable behaviour → an AC in its owning story (drafted in Phase 5); an authorisation to break an existing assertion → a `### Modifies` entry (drafted in Phase 4); a repo-wide, feature-transcending convention → the project rule store (propose that edit to the user — it outlives this feature — and leave a one-line pointer in Design naming the rule file; if the user declines, fall back to an `## Out of Scope` bullet). Record the chosen route per constraint — Phase 6's sweep re-reads the routes and blocks on any not materialized. A constraint left as Design prose reaches the implementer only through planner paraphrase — the same loss mode as an unextracted deferral.
 
+Once the stories exist (Phase 4), **mark every Design section with the stories it governs**: `(US-00N)` at the end of its heading, or `Applies to:` on the first line under it (guide § Design sections name their stories).
+
 **Blocker:** any required sub-section is `missing` and the user hasn't answered the corresponding question; a Phase 1 constraint routed to no channel (guide § Constraint routing).
 
 **Output (written to file):** Design section scaffolded with required sub-sections (Integration / Approach / CLI Behavior / File Format / Failure Handling as applicable). Content is drafted from brainstorm + user answers; the Integration block is left as a placeholder if the feature touches existing code, to be filled by Phase 3.
