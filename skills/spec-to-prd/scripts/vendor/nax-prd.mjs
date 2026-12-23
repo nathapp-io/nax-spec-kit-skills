@@ -701,6 +701,7 @@ function canonicalizePrdWorkdirs(prd, repoRoot, packages, exists, opts) {
   return { prd: { ...prd, userStories }, defaulted, respelled };
 }
 export {
+  MAX_MODIFIED_FILES,
   MAX_MODIFIED_FILES_PER_STORY,
   MAX_OUT_OF_SCOPE_ITEMS,
   applyModifiedFiles,

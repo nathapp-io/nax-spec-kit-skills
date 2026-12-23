@@ -2,7 +2,7 @@
 // check a PRD edited afterwards still says everything the spec says.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readStories, separateFileLists, uncarriedSections } from "./spec-text.mjs";
+import { readStories, separateFileLists, uncarriedSections, unplacedLines } from "./spec-text.mjs";
 import {
   applyModifiedFiles,
   applyOutOfScopeFallback,
@@ -12,6 +12,7 @@ import {
   extractSpecModifiedFiles,
   extractSpecStructure,
   findModifiesOverflow,
+  MAX_MODIFIED_FILES,
   MAX_MODIFIED_FILES_PER_STORY,
   MAX_OUT_OF_SCOPE_ITEMS,
 } from "./vendor/nax-prd.mjs";
@@ -156,6 +157,8 @@ function assertReadable({ stories, problems: found }, structure, overflow) {
   for (const { storyId, count } of overflow.stories) {
     problems.push(`${storyId ?? "no story"} has ${count} entries under Modifies; nax keeps ${MAX_MODIFIED_FILES_PER_STORY} for one story`);
   }
+  if (overflow.total > MAX_MODIFIED_FILES) problems.push(`the spec has ${overflow.total} entries under Modifies; nax keeps ${MAX_MODIFIED_FILES}`);
+  for (const { id, workdir } of structure.stories) if (workdir?.includes("*")) problems.push(`${id}: the Workdir ${JSON.stringify(workdir)} is not a path`);
   const done = new Set();
   const visit = (id, path) => {
     if (path.includes(id)) problems.push(`dependency cycle: ${[...path.slice(path.indexOf(id)), id].join(" -> ")}`);
@@ -187,6 +190,17 @@ function withEveryReason(prd, specContent) {
   );
 }
 
+const textsOf = (story) => [
+  story.title,
+  story.description,
+  ...story.acceptanceCriteria,
+  ...(story.outOfScope ?? []),
+  ...(story.contextFiles ?? []),
+  ...(story.expectedFiles ?? []),
+  ...(story.modifiedFiles ?? []).flatMap((entry) => [entry.path, entry.reason]),
+  story.routing.noTestJustification,
+];
+
 const mapStories = (prd, change) => ({ ...prd, userStories: prd.userStories.map(change) });
 
 /** `./a.ts` and `a.ts` are one file once nax has normalised the spelling. */
@@ -204,18 +218,35 @@ function withoutRepeatedPaths(story) {
   };
 }
 
+/**
+ * The spec as nax's structure parser should see it. That parser takes every bold story
+ * ID for a declaration, and in 0.96.17 reads the asterisks of `**Workdir:** a` as the
+ * path (nax#3215).
+ */
+function forStructure(specContent, mentions) {
+  const lines = specContent.split("\n");
+  for (const index of mentions) lines[index] = lines[index].replace(/\*\*/g, "");
+  return lines.join("\n").replace(/\*\*(workdir)\s*(?::\s*\*\*|\*\*\s*:)/gi, "$1:");
+}
+
+/** A file list whose story does not exist reaches nobody. */
+function assertOwned(entries, ids) {
+  const stray = entries.filter((entry) => entry.storyId !== null && !ids.has(entry.storyId.toUpperCase()));
+  if (stray.length > 0) throw new Error(stray.map((entry) => `${entry.path} is listed for ${entry.storyId}, which the spec does not declare`).join("\n"));
+}
+
 /** Compile `specContent`. Throws, listing every problem, rather than guess at one. */
 export function compilePrd(specText, { feature, repoRoot, project, branch = `feat/${feature}`, now = new Date() }) {
   const specContent = normaliseText(specText);
   const read = readStories(specContent);
-  // nax reads the asterisks of `**Workdir:** \`a\`` as the path, so hand it the plain label.
-  const declarations = extractSpecStructure(specContent.replace(/\*\*(workdir)\s*(?::\s*\*\*|\*\*\s*:)/gi, "$1:"));
+  const declarations = extractSpecStructure(forStructure(specContent, read.mentions));
   assertReadable(read, declarations, findModifiesOverflow(specContent));
   const structure = new Map(declarations.stories.map((story) => [story.id, story]));
 
   const fileLists = separateFileLists(specContent);
   const contextFiles = extractSpecContextFiles(fileLists.toRead);
   const creates = extractGroupedPathSection(fileLists.toCreate, CREATES_HEADING, MAX_CREATES);
+  assertOwned([...contextFiles, ...creates], new Set(read.stories.map((story) => story.id)));
   const timestamp = now.toISOString();
 
   const draft = {
@@ -262,21 +293,24 @@ export function compilePrd(specText, { feature, repoRoot, project, branch = `fea
   if (modified.invalidPaths.length > 0) {
     throw new Error(modified.invalidPaths.map((entry) => `${entry.storyId ?? "spec"}: modifiedFiles names a path outside the repo: ${JSON.stringify(entry.path)}`).join("\n"));
   }
+  if (modified.orphans.length > 0) {
+    throw new Error(modified.orphans.map((entry) => `${entry.path} under Modifies belongs to no declared story: put it under a **US-00N** label`).join("\n"));
+  }
   assertInRepo(modified.prd);
   const scoped = applyOutOfScopeFallback(withEveryReason(modified.prd, specContent), specContent);
   const placed = canonicalizePrdWorkdirs(scoped, repoRoot, workspacePackages(repoRoot), (path) => existsSync(path));
   assertInRepo(placed.prd);
 
   const prd = mapStories(placed.prd, withoutRepeatedPaths);
+  const placedTexts = [...read.outside, ...(prd.outOfScope ?? []), ...prd.userStories.flatMap(textsOf)];
 
   return {
     prd,
     notes: {
       sectionsNotCarried: uncarriedSections(specContent),
-      textOutsideStories: read.outside,
+      textOutsideStories: [...new Set([...read.outside, ...unplacedLines(read.lines, placedTexts)])],
       exclusionsAtLimit: (prd.outOfScope?.length ?? 0) >= MAX_OUT_OF_SCOPE_ITEMS,
       respelledPaths: placed.respelled,
-      unownedModifies: modified.orphans,
     },
   };
 }

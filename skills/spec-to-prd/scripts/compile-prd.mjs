@@ -68,10 +68,11 @@ function assertReplaceable(out, force) {
   let stories;
   try {
     stories = JSON.parse(readFileSync(out, "utf8")).userStories;
+    if (!stories.every((story) => typeof story === "object" && story !== null)) throw new Error("not stories");
   } catch {
     throw new Error(`${out} cannot be read as a PRD, so it may belong to a run that has started; move it aside by hand`);
   }
-  const started = Array.isArray(stories) && stories.some((story) => (story.status ?? "pending") !== "pending" || story.passes || story.attempts > 0);
+  const started = stories.some((story) => (story.status ?? "pending") !== "pending" || story.passes || story.attempts > 0);
   if (started) throw new Error(`${out} belongs to a run that has started; it is never replaced. Move it aside by hand to start over.`);
   if (!force) throw new Error(`${out} already exists; pass --force to replace it`);
 }
