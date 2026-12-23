@@ -149,18 +149,23 @@ function assertReadable(stories, undeclared, structure) {
   if (problems.length > 0) throw new Error(problems.join("\n"));
 }
 
+/** Verbatim reasons, separated the way nax separates them. */
+function joinReasons(reasons) {
+  return reasons.map((reason, index) => (index < reasons.length - 1 && !/[.!?]$/.test(reason) ? `${reason}.` : reason)).join(" Also: ");
+}
+
 /**
- * nax keeps one entry per path, so a spec naming a file twice in one story loses
- * the second instruction. Join the reasons instead.
+ * nax up to 0.96.17 keeps one entry per path, so a spec naming a file twice in one
+ * story loses the second instruction (nax#3213). Join the reasons, as later versions do.
  */
 function withEveryReason(prd, specContent) {
   const declared = extractSpecModifiedFiles(specContent);
-  const reasonsFor = (storyId, path) => [...new Set(declared.filter((entry) => entry.storyId === storyId && entry.path === path).map((entry) => entry.reason))];
+  const reasonsFor = (storyId, path) => [...new Set(declared.filter((entry) => entry.storyId === storyId && entry.path === path && entry.reason).map((entry) => entry.reason))];
   return {
     ...prd,
     userStories: prd.userStories.map((story) =>
       story.modifiedFiles
-        ? { ...story, modifiedFiles: story.modifiedFiles.map((entry) => ({ ...entry, reason: reasonsFor(story.id, entry.path).join(" Also: ") })) }
+        ? { ...story, modifiedFiles: story.modifiedFiles.map((entry) => ({ ...entry, reason: joinReasons(reasonsFor(story.id, entry.path)) })) }
         : story,
     ),
   };
