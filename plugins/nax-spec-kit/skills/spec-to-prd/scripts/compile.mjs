@@ -2,7 +2,7 @@
 // check a PRD edited afterwards still says everything the spec says.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readStories, uncarriedSections } from "./spec-text.mjs";
+import { readStories, separateFileLists, uncarriedSections } from "./spec-text.mjs";
 import {
   applyModifiedFiles,
   applyOutOfScopeFallback,
@@ -11,12 +11,15 @@ import {
   extractSpecContextFiles,
   extractSpecModifiedFiles,
   extractSpecStructure,
-  findSpecStructureViolations,
-  formatSpecStructureViolation,
+  findModifiesOverflow,
+  MAX_MODIFIED_FILES_PER_STORY,
+  MAX_OUT_OF_SCOPE_ITEMS,
 } from "./vendor/nax-prd.mjs";
 
 const CREATES_HEADING = /^(#{1,6})\s*creates\b/i;
 const MAX_CREATES = 200;
+/** Some of nax's patterns slow down with the square of the line length. */
+const MAX_LINE = 20_000;
 
 /**
  * nax needs a complexity label, and a spec has none. This count-based one only
@@ -27,9 +30,21 @@ function complexityFor(count) {
   return count <= 9 ? "medium" : "complex";
 }
 
-function pathsFor(entries, storyId) {
-  const own = entries.filter((entry) => entry.storyId === null || entry.storyId.toUpperCase() === storyId);
-  return [...new Set(own.map((entry) => entry.path))];
+const entriesFor = (entries, storyId) => entries.filter((entry) => entry.storyId === null || entry.storyId.toUpperCase() === storyId);
+const pathsOf = (entries) => [...new Set(entries.map((entry) => entry.path))];
+
+/** A PRD lists only paths, so what the spec says about each file goes into the description. */
+function fileNotes(title, entries) {
+  const explained = entries.filter((entry) => entry.reason);
+  return explained.length === 0 ? "" : `${title}:\n${explained.map((entry) => `- \`${entry.path}\` — ${entry.reason}`).join("\n")}`;
+}
+
+/** One spelling for line endings, so every parser sees the same lines. */
+function normaliseText(specContent) {
+  const text = specContent.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const long = text.split("\n").findIndex((line) => line.length > MAX_LINE);
+  if (long >= 0) throw new Error(`line ${long + 1} is too long to read (over ${MAX_LINE} characters)`);
+  return text;
 }
 
 /**
@@ -120,28 +135,32 @@ function workspacePackages(repoRoot) {
   return [...new Set(included.flatMap((pattern) => expandPattern(repoRoot, pattern)))].sort();
 }
 
-function assertReadable(stories, undeclared, structure) {
+function assertReadable({ stories, problems: found }, structure, overflow) {
   if (stories.length === 0) {
-    throw new Error("the spec declares no story: expected `US-001` entries under a `## Stories` heading");
+    throw new Error(["the spec declares no story: expected `US-001` entries under a `## Stories` heading", ...found].join("\n"));
   }
-  const problems = [];
+  const problems = [...found, ...structure.warnings.map((warning) => warning.message)];
+  const declared = new Map(structure.stories.map((story) => [story.id, story]));
+  const unclear = new Set(structure.warnings.filter((warning) => warning.field === "dependsOn").map((warning) => warning.storyId));
   const ids = new Set(stories.map((story) => story.id));
-  for (const id of undeclared) problems.push(`${id} has acceptance criteria but is not declared under \`## Stories\``);
   for (const story of stories) {
     if (story.criteria.length === 0) problems.push(`${story.id} has no acceptance criteria under \`## Acceptance Criteria\``);
     if (!story.title) problems.push(`${story.id} has no title`);
     if (story.noTest === "") problems.push(`${story.id} is marked No-test without a reason`);
-    const dependsOn = structure.get(story.id)?.dependsOn;
-    if (dependsOn === undefined) {
+    const dependsOn = declared.get(story.id)?.dependsOn;
+    if (dependsOn === undefined && !unclear.has(story.id)) {
       problems.push(`${story.id} states no dependency: write \`No dependencies.\` or \`Depends on US-00N.\` in its story text`);
     }
     for (const id of dependsOn ?? []) if (!ids.has(id)) problems.push(`${story.id} depends on ${id}, which the spec does not declare`);
+  }
+  for (const { storyId, count } of overflow.stories) {
+    problems.push(`${storyId ?? "no story"} has ${count} entries under Modifies; nax keeps ${MAX_MODIFIED_FILES_PER_STORY} for one story`);
   }
   const done = new Set();
   const visit = (id, path) => {
     if (path.includes(id)) problems.push(`dependency cycle: ${[...path.slice(path.indexOf(id)), id].join(" -> ")}`);
     else if (!done.has(id)) {
-      for (const next of structure.get(id)?.dependsOn ?? []) visit(next, [...path, id]);
+      for (const next of declared.get(id)?.dependsOn ?? []) visit(next, [...path, id]);
       done.add(id);
     }
   };
@@ -161,24 +180,42 @@ function joinReasons(reasons) {
 function withEveryReason(prd, specContent) {
   const declared = extractSpecModifiedFiles(specContent);
   const reasonsFor = (storyId, path) => [...new Set(declared.filter((entry) => entry.storyId === storyId && entry.path === path && entry.reason).map((entry) => entry.reason))];
+  return mapStories(prd, (story) =>
+    story.modifiedFiles
+      ? { ...story, modifiedFiles: story.modifiedFiles.map((entry) => ({ ...entry, reason: joinReasons(reasonsFor(story.id, entry.path)) })) }
+      : story,
+  );
+}
+
+const mapStories = (prd, change) => ({ ...prd, userStories: prd.userStories.map(change) });
+
+/** `./a.ts` and `a.ts` are one file once nax has normalised the spelling. */
+function withoutRepeatedPaths(story) {
+  const once = (list) => [...new Set(list)];
+  const modified = story.modifiedFiles && once(story.modifiedFiles.map((entry) => entry.path)).map((path) => ({
+    path,
+    reason: joinReasons(once(story.modifiedFiles.filter((entry) => entry.path === path && entry.reason).map((entry) => entry.reason))),
+  }));
   return {
-    ...prd,
-    userStories: prd.userStories.map((story) =>
-      story.modifiedFiles
-        ? { ...story, modifiedFiles: story.modifiedFiles.map((entry) => ({ ...entry, reason: joinReasons(reasonsFor(story.id, entry.path)) })) }
-        : story,
-    ),
+    ...story,
+    ...(story.contextFiles ? { contextFiles: once(story.contextFiles) } : {}),
+    ...(story.expectedFiles ? { expectedFiles: once(story.expectedFiles) } : {}),
+    ...(modified ? { modifiedFiles: modified } : {}),
   };
 }
 
 /** Compile `specContent`. Throws, listing every problem, rather than guess at one. */
-export function compilePrd(specContent, { feature, repoRoot, project, branch = `feat/${feature}`, now = new Date() }) {
-  const { stories, undeclared, outside } = readStories(specContent);
-  const structure = new Map(extractSpecStructure(specContent).stories.map((story) => [story.id, story]));
-  assertReadable(stories, undeclared, structure);
+export function compilePrd(specText, { feature, repoRoot, project, branch = `feat/${feature}`, now = new Date() }) {
+  const specContent = normaliseText(specText);
+  const read = readStories(specContent);
+  // nax reads the asterisks of `**Workdir:** \`a\`` as the path, so hand it the plain label.
+  const declarations = extractSpecStructure(specContent.replace(/\*\*(workdir)\s*(?::\s*\*\*|\*\*\s*:)/gi, "$1:"));
+  assertReadable(read, declarations, findModifiesOverflow(specContent));
+  const structure = new Map(declarations.stories.map((story) => [story.id, story]));
 
-  const contextFiles = extractSpecContextFiles(specContent);
-  const creates = extractGroupedPathSection(specContent, CREATES_HEADING, MAX_CREATES);
+  const fileLists = separateFileLists(specContent);
+  const contextFiles = extractSpecContextFiles(fileLists.toRead);
+  const creates = extractGroupedPathSection(fileLists.toCreate, CREATES_HEADING, MAX_CREATES);
   const timestamp = now.toISOString();
 
   const draft = {
@@ -187,15 +224,17 @@ export function compilePrd(specContent, { feature, repoRoot, project, branch = `
     branchName: branch,
     createdAt: timestamp,
     updatedAt: timestamp,
-    userStories: stories.map((story) => {
+    userStories: read.stories.map((story) => {
       const { workdir, dependsOn } = structure.get(story.id);
-      const context = pathsFor(contextFiles, story.id);
-      const expected = pathsFor(creates, story.id);
+      const toRead = entriesFor(contextFiles, story.id);
+      const toCreate = entriesFor(creates, story.id);
+      const context = pathsOf(toRead);
+      const expected = pathsOf(toCreate);
       const complexity = complexityFor(story.criteria.length);
       return {
         id: story.id,
         title: story.title,
-        description: story.description || story.title,
+        description: [story.description || story.title, fileNotes("Files to read", toRead), fileNotes("Files to create", toCreate)].filter(Boolean).join("\n\n"),
         acceptanceCriteria: story.criteria,
         tags: [],
         dependencies: [...dependsOn],
@@ -225,16 +264,17 @@ export function compilePrd(specContent, { feature, repoRoot, project, branch = `
   }
   assertInRepo(modified.prd);
   const scoped = applyOutOfScopeFallback(withEveryReason(modified.prd, specContent), specContent);
-  const violations = findSpecStructureViolations(scoped, specContent);
-  if (violations.length > 0) throw new Error(violations.map(formatSpecStructureViolation).join("\n"));
   const placed = canonicalizePrdWorkdirs(scoped, repoRoot, workspacePackages(repoRoot), (path) => existsSync(path));
   assertInRepo(placed.prd);
 
+  const prd = mapStories(placed.prd, withoutRepeatedPaths);
+
   return {
-    prd: placed.prd,
+    prd,
     notes: {
       sectionsNotCarried: uncarriedSections(specContent),
-      textOutsideStories: outside,
+      textOutsideStories: read.outside,
+      exclusionsAtLimit: (prd.outOfScope?.length ?? 0) >= MAX_OUT_OF_SCOPE_ITEMS,
       respelledPaths: placed.respelled,
       unownedModifies: modified.orphans,
     },
@@ -261,6 +301,10 @@ export function checkPrd(specContent, prd, { repoRoot }) {
     if (!story) continue;
     problems.push(...unsafePaths(story));
     for (const field of FIXED_STORY_FIELDS) if (!same(story[field], expected[field])) problems.push(`${story.id}: ${field} was changed`);
+    for (const field of ["contextFiles", "expectedFiles"]) {
+      const present = new Set((story[field] ?? []).map((entry) => entry?.path ?? entry));
+      for (const path of expected[field] ?? []) if (!present.has(path)) problems.push(`${story.id}: ${field} no longer lists ${path}`);
+    }
     if (!String(story.description ?? "").includes(expected.description)) {
       problems.push(`${story.id}: the spec's story text is no longer in the description; add to it instead of rewriting it`);
     }

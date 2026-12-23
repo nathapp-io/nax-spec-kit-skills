@@ -7,7 +7,7 @@ description: Use when a reviewed SPEC-*.md or .nax/features/<name>/spec.md needs
 
 Compile a reviewed spec into `prd.json` with a script, have a fresh reviewer compare the two, then add what the script could not carry.
 
-The script copies stories, criteria, dependencies, file lists, authorised edits and exclusions word for word. It cannot carry design prose: a PRD has no field for it, and **the implementer never sees the spec**. A layout rule, a size limit or an invariant that lives only in `## Design` is lost unless Step 4 puts it into a story. That is why a freshly compiled PRD is a draft, however clean the checks look.
+The script copies stories, criteria, dependencies, file lists, authorised edits and exclusions word for word, and refuses a line it could read two ways. It cannot carry design prose: a PRD has no field for it, and **the implementer never sees the spec**. A layout rule, a size limit or an invariant that lives only in `## Design` is lost unless Step 4 puts it into a story. That is why a freshly compiled PRD is a draft, however clean the checks look.
 
 ## When to use which
 
@@ -40,7 +40,7 @@ This writes `<repo>/.nax/features/<name>/prd.json`. When it refuses, it lists wh
 
 `--force` replaces an existing PRD, **including anything Step 4 added to it**. Use it freely on a draft you compiled in this session; for any other PRD, ask the user first.
 
-Keep the printed report. `sectionsNotCarried` and `textOutsideStories` name the text that reached no story.
+Keep the printed report. `sectionsNotCarried` and `textOutsideStories` name the text that reached no story. `exclusionsAtLimit: true` means nax's limit of 25 exclusions was reached and later ones may be cut: merge some in the spec.
 
 ### 3. Review with fresh eyes
 
@@ -67,7 +67,7 @@ Resolve every blocker and major. Resolve a minor when the spec clearly backs a s
 | File to read | `contextFiles` |
 | Wrong story, dependency, exclusion, authorised edit or criterion | the **spec**; then compile again |
 
-Leave `analysis`, `tags` and `storyPoints` alone: nothing reads them during a run. Add only what the spec says.
+Leave `analysis`, `tags` and `storyPoints` alone: `analysis` is not reliably shown to the implementer, `tags` can change how nax routes the story, and `storyPoints` is unused. Add only what the spec says.
 
 #### Changing the spec
 
@@ -113,4 +113,4 @@ Check `.config.routing.classifier.mode` in the output of `nax config -d <repo> -
 | Reviewing the PRD in the session that built it | The builder's assumptions are what the review tests. |
 | Adding an authorised edit to the spec because it is obviously needed | It changes what the user approved. Propose it. |
 | Rewording a criterion or tidying a description | `check` fails: the spec's wording is the contract. |
-| Putting a missing rule in `analysis` | No implementer sees it. |
+| Putting a missing rule in `analysis` | The implementer may never see it. |

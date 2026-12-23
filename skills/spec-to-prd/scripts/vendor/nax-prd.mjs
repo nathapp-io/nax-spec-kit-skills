@@ -135,6 +135,22 @@ function extractSpecModifiedFiles(specContent) {
     return count <= MAX_MODIFIED_FILES_PER_STORY;
   });
 }
+function findModifiesOverflow(specContent) {
+  const entries = extractGroupedPathSection(specContent, MODIFIES_HEADING, Number.POSITIVE_INFINITY);
+  const byStory = new Map;
+  for (const entry of entries) {
+    const paths = byStory.get(entry.storyId) ?? [];
+    paths.push(entry.path);
+    byStory.set(entry.storyId, paths);
+  }
+  const stories = [];
+  for (const [storyId, paths] of byStory) {
+    if (paths.length > MAX_MODIFIED_FILES_PER_STORY) {
+      stories.push({ storyId, count: paths.length, dropped: paths.slice(MAX_MODIFIED_FILES_PER_STORY) });
+    }
+  }
+  return { total: entries.length, stories };
+}
 
 // src/prd/modifies.ts
 function isSafeRelativePath(path) {
@@ -595,92 +611,6 @@ function extractSpecStructure(specContent) {
   }
   return { stories, warnings };
 }
-function sameDependencySet(expected, actual) {
-  const normalize = (ids) => new Set(ids.map((id) => id.toUpperCase()));
-  const expectedSet = normalize(expected);
-  const actualSet = normalize(actual);
-  if (expectedSet.size !== actualSet.size)
-    return false;
-  for (const id of expectedSet) {
-    if (!actualSet.has(id))
-      return false;
-  }
-  return true;
-}
-function storyIdViolations(specStories, prdStories) {
-  const specIds = new Set(specStories.map((story) => story.id));
-  const prdIds = new Set(prdStories.map((story) => story.id.toUpperCase()));
-  const violations = [];
-  for (const specStory of specStories) {
-    if (!prdIds.has(specStory.id))
-      violations.push({ kind: "missing-story", storyId: specStory.id });
-  }
-  for (const prdStory of prdStories) {
-    if (!specIds.has(prdStory.id.toUpperCase()))
-      violations.push({ kind: "extra-story", storyId: prdStory.id });
-  }
-  return violations;
-}
-function fieldViolations(specStory, prdStory) {
-  const workdir = [];
-  const dependencies = [];
-  const declaredWorkdir = prdStory.workdir;
-  if (specStory.workdir !== undefined && declaredWorkdir !== undefined && normalizeWorkdir(declaredWorkdir) !== normalizeWorkdir(specStory.workdir)) {
-    workdir.push({
-      kind: "workdir-mismatch",
-      storyId: specStory.id,
-      expected: specStory.workdir,
-      actual: declaredWorkdir
-    });
-  }
-  if (specStory.dependsOn !== undefined) {
-    const expected = [...specStory.dependsOn];
-    const actual = [...prdStory.dependencies ?? []];
-    if (!sameDependencySet(expected, actual)) {
-      dependencies.push({ kind: "dependencies-mismatch", storyId: specStory.id, expected, actual });
-    }
-  }
-  return { workdir, dependencies };
-}
-function findSpecStructureViolations(prd, specContent) {
-  const structure = extractSpecStructure(specContent);
-  if (structure.stories.length === 0)
-    return [];
-  const prdById = new Map(prd.userStories.map((story) => [story.id.toUpperCase(), story]));
-  const violations = storyIdViolations(structure.stories, prd.userStories);
-  const workdirMismatches = [];
-  const dependenciesMismatches = [];
-  for (const specStory of structure.stories) {
-    const prdStory = prdById.get(specStory.id);
-    if (!prdStory)
-      continue;
-    const found = fieldViolations(specStory, prdStory);
-    workdirMismatches.push(...found.workdir);
-    dependenciesMismatches.push(...found.dependencies);
-  }
-  violations.push(...workdirMismatches, ...dependenciesMismatches);
-  for (const entry of extractSpecModifiedFiles(specContent)) {
-    const owner = entry.storyId?.toUpperCase() ?? null;
-    if (owner === null || !prdById.has(owner)) {
-      violations.push({ kind: "orphan-modifies", storyId: entry.storyId, path: entry.path });
-    }
-  }
-  return violations;
-}
-function formatSpecStructureViolation(violation) {
-  switch (violation.kind) {
-    case "missing-story":
-      return `${violation.storyId}: missing — the spec declares it; never merge or rename a spec story`;
-    case "extra-story":
-      return `${violation.storyId}: not in the spec — remove it or move its ACs back to their spec story`;
-    case "workdir-mismatch":
-      return `${violation.storyId}: workdir is "${violation.actual}"; the spec says "${violation.expected}"`;
-    case "dependencies-mismatch":
-      return `${violation.storyId}: dependencies are [${violation.actual.join(", ")}]; the spec says [${violation.expected.join(", ")}]`;
-    case "orphan-modifies":
-      return `Modifies "${violation.path}" (${violation.storyId ?? "unattributed"}): no PRD story owns it`;
-  }
-}
 // src/prd/workdir-canonical.ts
 import { join } from "node:path";
 function resolvePathOwners(path, repoRoot, packages, exists) {
@@ -771,7 +701,8 @@ function canonicalizePrdWorkdirs(prd, repoRoot, packages, exists, opts) {
   return { prd: { ...prd, userStories }, defaulted, respelled };
 }
 export {
-  INLINE_MARKER,
+  MAX_MODIFIED_FILES_PER_STORY,
+  MAX_OUT_OF_SCOPE_ITEMS,
   applyModifiedFiles,
   applyOutOfScopeFallback,
   canonicalizePrdWorkdirs,
@@ -780,6 +711,5 @@ export {
   extractSpecModifiedFiles,
   extractSpecStructure,
   fencedLineIndices,
-  findSpecStructureViolations,
-  formatSpecStructureViolation
+  findModifiesOverflow
 };

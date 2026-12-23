@@ -18,10 +18,10 @@ const EXPORTS = {
   "context-files-extract": ["extractSpecContextFiles"],
   "markdown-scan": ["extractGroupedPathSection"],
   modifies: ["applyModifiedFiles"],
-  "modifies-extract": ["extractSpecModifiedFiles"],
+  "modifies-extract": ["extractSpecModifiedFiles", "findModifiesOverflow", "MAX_MODIFIED_FILES_PER_STORY"],
   "out-of-scope": ["applyOutOfScopeFallback"],
-  "out-of-scope-extract": ["INLINE_MARKER"],
-  "spec-structure": ["extractSpecStructure", "findSpecStructureViolations", "formatSpecStructureViolation"],
+  "out-of-scope-extract": ["MAX_OUT_OF_SCOPE_ITEMS"],
+  "spec-structure": ["extractSpecStructure"],
   "workdir-canonical": ["canonicalizePrdWorkdirs"],
 };
 
