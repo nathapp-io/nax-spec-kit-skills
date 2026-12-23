@@ -129,7 +129,7 @@ test("a file listed twice under Modifies keeps both instructions", () => {
   const files = "### Modifies\n\n**US-001**\n- `test/a.test.ts` — line 10 becomes 3\n- `test/a.test.ts` — line 90 becomes text\n";
   const { prd } = compile(spec(`${ONE}\n\n${files}`, "### US-001\n- [unit] a"));
   assert.deepEqual(prd.userStories[0].modifiedFiles, [
-    { path: "test/a.test.ts", reason: "line 10 becomes 3 Also: line 90 becomes text" },
+    { path: "test/a.test.ts", reason: "line 10 becomes 3. Also: line 90 becomes text" },
   ]);
 });
 

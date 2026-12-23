@@ -1,7 +1,7 @@
 {
   "name": "nax-spec-kit",
-  "version": "0.4.17",
-  "description": "Spec authoring + audit workflow for coding agents: spec-writing (brainstorm → SPEC-*.md) and spec-review (ground a spec against the real codebase before implementation).",
+  "version": "0.5.0",
+  "description": "Spec authoring + audit workflow for coding agents: spec-writing (brainstorm → SPEC-*.md), spec-review (ground a spec against the real codebase before implementation) and spec-to-prd (compile a reviewed spec into a nax PRD).",
   "author": {
     "name": "William Khoo",
     "email": "william_khoo@outlook.com"
@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "nax-spec-kit",
     "shortDescription": "Spec authoring + codebase-grounded spec review for coding agents",
-    "longDescription": "Use nax-spec-kit to convert a brainstorm into a guide-conformant SPEC-*.md (spec-writing) and to audit that spec against the actual codebase — catching API hallucination, shape contradictions, convention violations, behavioral drift, sizing breaches, and stale references — before implementation (spec-review).",
+    "longDescription": "Use nax-spec-kit to convert a brainstorm into a guide-conformant SPEC-*.md (spec-writing) and to audit that spec against the actual codebase — catching API hallucination, shape contradictions, convention violations, behavioral drift, sizing breaches, and stale references — before implementation (spec-review), then compile it into a nax PRD (spec-to-prd).",
     "developerName": "William Khoo",
     "category": "Coding",
     "capabilities": [
@@ -31,7 +31,8 @@
     ],
     "defaultPrompt": [
       "Draft the spec for this feature.",
-      "Review this spec against the codebase."
+      "Review this spec against the codebase.",
+      "Compile this reviewed spec into a PRD."
     ],
     "brandColor": "#2563EB",
     "websiteURL": "https://github.com/nathapp-io/nax-spec-kit-skills"
