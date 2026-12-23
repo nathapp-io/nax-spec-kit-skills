@@ -115,7 +115,7 @@ test("file lists, exclusions and authorised edits come from the spec", () => {
   assert.deepEqual(story.expectedFiles, ["src/new.ts"]);
   assert.deepEqual(story.modifiedFiles, [{ path: "test/a.test.ts", reason: "the count changes to 3" }]);
   assert.deepEqual(prd.outOfScope, ["No paging."]);
-  assert.doesNotMatch(story.description, /src\/a\.ts/);
+  assert.match(story.description, /Files to read:\n- `src\/a\.ts` — read it/);
 });
 
 test("text that belongs to no story is reported, not lost", () => {
@@ -277,4 +277,6 @@ test("the bundled example spec compiles", () => {
   const { prd } = compile(text);
   assert.deepEqual(prd.userStories.map((s) => s.acceptanceCriteria.length), [3, 3, 1]);
   assert.equal(prd.userStories[2].title, "Retire `checkConfig()`");
+  assert.deepEqual(prd.userStories[0].expectedFiles, ["src/config/types.ts", "src/config/validator.ts"]);
+  assert.equal(prd.userStories[0].contextFiles, undefined);
 });
