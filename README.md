@@ -1,18 +1,22 @@
 # nax-spec-kit
 
-A Claude Code plugin bundling two complementary skills for spec-driven development:
+A Claude Code plugin bundling three complementary skills for spec-driven development:
 
 | Skill | Purpose |
 |:------|:--------|
 | **spec-writing** | Convert brainstorming output into a guide-conformant `SPEC-*.md`. Enforces sizing, behavioral (executable) verification anchors, seams, and terminal-cleanup isolation. Gates the draft through `nax spec lint` before handoff. |
 | **spec-review** | Systematically audit an implementation spec against the actual codebase before handing it to implementers. Catches API hallucination, PRD↔code contradictions, existing-test contract collisions, convention violations, behavioral drift, sizing breaches, and stale references. |
+| **spec-to-prd** | Compile a reviewed spec into the `prd.json` that `nax run` reads, without the `nax plan` model call. A script copies the spec's stories and criteria word for word; a fresh reviewer then finds the design prose a PRD has no field for, and it is added to the owning story. |
 
-They form a workflow pair:
+They form a workflow:
 
 ```
 brainstorming        → spec-writing         → nax spec lint            → spec-review      → plan
 (intent exploration)   (intent → SPEC-*.md)   (machine-extraction gate)  (codebase audit)   (decompose to PRD)
 ```
+
+For the last step, use `nax plan` (a model decomposes the spec) or `spec-to-prd`
+(a script compiles it, for a spec whose stories are already sized).
 
 `nax spec lint` runs inside spec-writing Phase 6, immediately before the
 spec-review handoff. It checks that the draft's machine-extracted sections
@@ -61,7 +65,7 @@ codex plugin add nax-spec-kit@nax-spec-kit
 The marketplace entry lives at `.agents/plugins/marketplace.json`, and the
 installable Codex plugin lives at `plugins/nax-spec-kit/`. In a Codex thread,
 invoke it explicitly with `@nax-spec-kit ...` or just describe the task — the
-bundled skills (`spec-writing`, `spec-review`) auto-activate on their trigger
+bundled skills (`spec-writing`, `spec-review`, `spec-to-prd`) auto-activate on their trigger
 phrases.
 
 **Maintaining the Codex skill payload**
@@ -94,13 +98,14 @@ Quick version — add to your `opencode.json`:
 
 ## Usage
 
-Both skills auto-activate on trigger phrases, or invoke them explicitly:
+The skills auto-activate on trigger phrases, or invoke them explicitly:
 
 ```
 /spec-writing <source>     # draft a SPEC-*.md from a brainstorm/source
 /spec-review <path>         # audit a spec against the codebase
 /spec-review --spec <spec.md> --prd <prd.json>   # also verify spec→PRD fidelity
 /spec-review --spec <spec.md> --prd <prd.json> --phase 9   # PRD fidelity only, for an already-reviewed spec
+/spec-to-prd <path>         # compile a reviewed spec to prd.json, without nax plan
 ```
 
 You can also just say "draft the spec for X" or "review this spec against the codebase".
@@ -130,8 +135,13 @@ skills/
     reference/spec-writing-guide.md
   spec-review/
     SKILL.md
-    checklists/       # 6 phase checklists
+    checklists/       # phase checklists
     examples/
+  spec-to-prd/
+    SKILL.md
+    scripts/          # compile-prd.mjs (CLI), compile.mjs, spec-text.mjs
+    scripts/vendor/   # nax's own spec parsers, generated
+test/                 # tests of the spec-to-prd scripts
 ```
 
 ## Fixture corpus (mechanical checks)
@@ -155,6 +165,17 @@ and other Phase 6 shell sweeps are not yet fixtured). **Ratchet:** a PR that add
 updates its fixture in the same PR; the runner's header comment maps each check
 to its documentation SSOT. Judgment checks (Phase 4's `P4.n`, Step 8c, seam
 tracing, issue-closure intent, and whether Out of Scope contradicts closure) need an LLM reviewer and are deliberately out of this corpus's scope.
+
+## The spec-to-prd scripts
+
+`npm run test:compile-prd` runs their tests. The published nax CLI has no importable
+parser, so `skills/spec-to-prd/scripts/vendor/nax-prd.mjs` is a generated bundle of
+nax's pure spec parsers. Regenerate it when nax changes one (needs bun and a nax
+checkout), then run the tests:
+
+```bash
+node scripts/vendor-nax-prd.mjs /path/to/nax
+```
 
 ## License
 
