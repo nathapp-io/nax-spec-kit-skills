@@ -32,6 +32,18 @@ function pathsFor(entries, storyId) {
   return [...new Set(own.map((entry) => entry.path))];
 }
 
+/** Relative, with no `..` segment, whichever separator is used. `[...].ts` is a legal name. */
+function staysInRepo(path) {
+  return typeof path === "string" && path.trim() !== "" && !/^(?:[\\/]|[A-Za-z]:)/.test(path.trim()) && !path.split(/[\\/]/).some((segment) => segment.trim() === "..");
+}
+
+/** One problem per path field of `story` that names something outside the repo. */
+function unsafePaths(story) {
+  const listed = ["contextFiles", "expectedFiles"].flatMap((field) => (story[field] ?? []).map((entry) => [field, entry?.path ?? entry]));
+  const all = story.workdir === undefined ? listed : [["workdir", story.workdir], ...listed];
+  return all.filter(([, path]) => !staysInRepo(path)).map(([field, path]) => `${story.id}: ${field} names a path outside the repo: ${JSON.stringify(path)}`);
+}
+
 function readJson(path) {
   try {
     return JSON.parse(readFileSync(path, "utf8"));
@@ -190,6 +202,9 @@ export function compilePrd(specContent, { feature, repoRoot, project, branch = `
     }),
   };
 
+  const unsafe = draft.userStories.flatMap(unsafePaths);
+  if (unsafe.length > 0) throw new Error(unsafe.join("\n"));
+
   const modified = applyModifiedFiles(draft, specContent);
   const scoped = applyOutOfScopeFallback(withEveryReason(modified.prd, specContent), specContent);
   const violations = findSpecStructureViolations(scoped, specContent);
@@ -226,6 +241,7 @@ export function checkPrd(specContent, prd, { repoRoot }) {
   for (const expected of compiled.userStories) {
     const story = (prd.userStories ?? []).find((candidate) => candidate.id === expected.id);
     if (!story) continue;
+    problems.push(...unsafePaths(story));
     for (const field of FIXED_STORY_FIELDS) if (!same(story[field], expected[field])) problems.push(`${story.id}: ${field} was changed`);
     if (!String(story.description ?? "").includes(expected.description)) {
       problems.push(`${story.id}: the spec's story text is no longer in the description; add to it instead of rewriting it`);
