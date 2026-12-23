@@ -221,3 +221,87 @@ test("a bold Workdir label is read as the path, not as asterisks", () => {
     assert.equal(story.workdir, "apps/api", label);
   }
 });
+
+const CRITERIA_TWO = "### US-001\n- [unit] a\n\n### US-002\n- [unit] b";
+
+test("untagged bullets after an exclusion are refused, whatever stands between", () => {
+  for (const criteria of [
+    "- [unit] a\n\n#### Out of Scope\n- Retry\n\n##### Later phases\n- Paging",
+    "- [unit] a\n\n**Out of scope:**\n\n**Performance**\n- No caching work",
+    "- returns 200\n- Out of scope: retry\n- returns 404 when missing",
+    "- returns 200\n\n**Out of scope:**\n- Retry\n\n- returns 404 when missing",
+  ]) assert.throws(() => first(criteria), /US-001.*exclusion/i, criteria);
+});
+
+test("a scope label is seen when indented, and an unlabelled scope sentence is refused", () => {
+  const story = first("- [unit] a\n  **Out of scope:** retry");
+  assert.deepEqual([story.acceptanceCriteria, story.outOfScope], [["[unit] a"], ["retry"]]);
+  assert.throws(() => first("- [unit] a\nOut of scope for this story is retry."), /US-001.*out of scope/i);
+  assert.deepEqual(first("- [unit] requests\n  out of scope are refused").acceptanceCriteria, ["[unit] requests out of scope are refused"]);
+});
+
+test("an exclusion written in the heading is kept", () => {
+  assert.deepEqual(first("- [unit] a\n\n#### Out of scope: retries and paging").outOfScope, ["retries and paging"]);
+});
+
+test("a bold mention does not move a workdir or a criterion", () => {
+  const stories = "### US-001 — Core\n\nNo dependencies.\n\n### US-002 — Wire\n\nDepends on US-001.\n\n- **US-001** supplies the parser.\n\nWorkdir: `packages/b`";
+  const [one, two] = compile(spec(stories, CRITERIA_TWO)).prd.userStories;
+  assert.deepEqual([one.workdir, two.workdir], [undefined, "packages/b"]);
+
+  const labels = "**US-001**\n- [unit] a\n- **US-002** consumes the result\n- [unit] a2\n\n**US-002**\n- [unit] b";
+  const byLabel = compile(spec(TWO, labels)).prd.userStories;
+  assert.deepEqual(byLabel[0].acceptanceCriteria, ["[unit] a", "**US-002** consumes the result", "[unit] a2"]);
+  assert.deepEqual(byLabel[1].acceptanceCriteria, ["[unit] b"]);
+});
+
+test("a story declared only in bold among headings is refused", () => {
+  assert.throws(() => compile(spec(`${STORY}\n\n**US-002 — Wire**\n\nCall it.`, "### US-001\n- [unit] a")), /US-002/);
+});
+
+test("file-list shapes nax would misread are refused", () => {
+  const cases = {
+    "unknown owner": "### Context Files\n\n**US-009**\n- `src/a.ts` — x",
+    "unknown owner of a new file": "### Creates\n\n**US-009**\n- `src/a.ts` — x",
+    "no owner under Modifies": "### Modifies\n\n- `src/a.ts` — x",
+    "label with its files on one line": "### Context Files / Creates\n\n**US-001**\n- Context Files: `src/a.ts`\n- Creates: `src/new.ts`",
+    "lists named in the other order": "### Creates / Context Files\n\n**US-001**\n- Context Files:\n  - `src/a.ts`\n- Creates:\n  - `src/b.ts`",
+    "decorated label": "### Context Files / Creates\n\n**US-001**\n- Creates (new):\n  - `src/b.ts`",
+    "combined heading without labels": "### Context Files / Creates\n\n**US-001**\n- `src/b.ts`",
+    "nested list heading": "### Context Files\n\n**US-001**\n- `src/a.ts`\n\n#### Creates\n\n- `src/b.ts`",
+  };
+  for (const [name, files] of Object.entries(cases)) {
+    assert.throws(() => compile(spec(`${STORY}\n\n${files}`, "### US-001\n- [unit] a")), /./, name);
+  }
+});
+
+test("every line that reaches no field is reported", () => {
+  const files = "### Modifies\n\n> Never touch the golden files.\n\n**US-001**\n- `t/a.ts` — new count:\n  ```\n  total 3\n  ```\n- All snapshot tests must be regenerated\n\n### Seams\n\n```\nstub run()\n```";
+  const { textOutsideStories: left } = compile(spec(`${STORY}\n\n${files}`, "### US-001\n- [unit] a")).notes;
+  for (const text of ["Never touch the golden files.", "total 3", "All snapshot tests must be regenerated", "stub run()"]) {
+    assert.ok(left.some((line) => line.includes(text)), text);
+  }
+});
+
+test("a paragraph after a list of stories belongs to none of them", () => {
+  const stories = "1. **US-001: Core** — No dependencies.\n2. **US-002: Wire** — Depends on US-001.\n\nEvery story ships behind the flag.";
+  const { prd, notes } = compile(spec(stories, CRITERIA_TWO));
+  assert.doesNotMatch(prd.userStories[1].description, /behind the flag/);
+  assert.ok(notes.textOutsideStories.includes("Every story ships behind the flag."));
+});
+
+test("a second, different title is kept as text", () => {
+  const stories = "1. **US-001: Core** — No dependencies.\n\n### US-001: Core validator\n\nBuild it.";
+  const [story] = compile(spec(stories, "### US-001\n- [unit] a")).prd.userStories;
+  assert.equal(story.title, "Core");
+  assert.match(story.description, /Core validator/);
+});
+
+test("CLI explains a PRD whose stories are not objects", () => {
+  const { repo, run } = cliRepo();
+  assert.equal(run().status, 0);
+  writeFileSync(join(repo, ".nax/features/demo/prd.json"), '{"userStories":[null]}');
+  const result = run("--force");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /cannot be read as a PRD/);
+});
