@@ -1,7 +1,7 @@
 {
   "name": "nax-spec-kit",
   "description": "Spec authoring + audit workflow for Claude Code: spec-writing (brainstorm → SPEC-*.md), spec-review (ground a spec against the real codebase before implementation) and spec-to-prd (compile a reviewed spec into a nax PRD).",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "author": {
     "name": "William Khoo",
     "email": "william_khoo@outlook.com"
