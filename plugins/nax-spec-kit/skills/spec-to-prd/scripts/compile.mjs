@@ -32,16 +32,26 @@ function pathsFor(entries, storyId) {
   return [...new Set(own.map((entry) => entry.path))];
 }
 
-/** Relative, with no `..` segment, whichever separator is used. `[...].ts` is a legal name. */
+/**
+ * Relative, with no `..` segment. Tested on the normalised spelling, because nax
+ * strips a leading `./`: `.//etc/passwd` ends up absolute. `[...].ts` is a legal name.
+ */
 function staysInRepo(path) {
-  return typeof path === "string" && path.trim() !== "" && !/^(?:[\\/]|[A-Za-z]:)/.test(path.trim()) && !path.split(/[\\/]/).some((segment) => segment.trim() === "..");
+  if (typeof path !== "string" || path.trim() === "") return false;
+  const normal = path.trim().replaceAll("\\", "/").replace(/^(?:\.\/)+/, "");
+  return !/^(?:\/|[A-Za-z]:)/.test(normal) && !normal.split("/").some((segment) => segment.trim() === "..");
 }
 
 /** One problem per path field of `story` that names something outside the repo. */
 function unsafePaths(story) {
-  const listed = ["contextFiles", "expectedFiles"].flatMap((field) => (story[field] ?? []).map((entry) => [field, entry?.path ?? entry]));
+  const listed = ["contextFiles", "expectedFiles", "modifiedFiles"].flatMap((field) => (story[field] ?? []).map((entry) => [field, entry?.path ?? entry]));
   const all = story.workdir === undefined ? listed : [["workdir", story.workdir], ...listed];
   return all.filter(([, path]) => !staysInRepo(path)).map(([field, path]) => `${story.id}: ${field} names a path outside the repo: ${JSON.stringify(path)}`);
+}
+
+function assertInRepo(prd) {
+  const problems = prd.userStories.flatMap(unsafePaths);
+  if (problems.length > 0) throw new Error(problems.join("\n"));
 }
 
 function readJson(path) {
@@ -106,7 +116,7 @@ function workspacePackages(repoRoot) {
   const workspaces = readJson(join(repoRoot, "package.json"))?.workspaces;
   const npm = Array.isArray(workspaces) ? workspaces : (workspaces?.packages ?? []);
   const patterns = [...(Array.isArray(turbo) ? turbo : []), ...npm, ...pnpmPatterns(repoRoot)];
-  const included = patterns.filter((pattern) => typeof pattern === "string" && !pattern.startsWith("!"));
+  const included = patterns.filter((pattern) => typeof pattern === "string" && !pattern.startsWith("!") && staysInRepo(pattern));
   return [...new Set(included.flatMap((pattern) => expandPattern(repoRoot, pattern)))].sort();
 }
 
@@ -202,14 +212,18 @@ export function compilePrd(specContent, { feature, repoRoot, project, branch = `
     }),
   };
 
-  const unsafe = draft.userStories.flatMap(unsafePaths);
-  if (unsafe.length > 0) throw new Error(unsafe.join("\n"));
-
+  // Before the filesystem probes below, and again on what is written.
+  assertInRepo(draft);
   const modified = applyModifiedFiles(draft, specContent);
+  if (modified.invalidPaths.length > 0) {
+    throw new Error(modified.invalidPaths.map((entry) => `${entry.storyId ?? "spec"}: modifiedFiles names a path outside the repo: ${JSON.stringify(entry.path)}`).join("\n"));
+  }
+  assertInRepo(modified.prd);
   const scoped = applyOutOfScopeFallback(withEveryReason(modified.prd, specContent), specContent);
   const violations = findSpecStructureViolations(scoped, specContent);
   if (violations.length > 0) throw new Error(violations.map(formatSpecStructureViolation).join("\n"));
   const placed = canonicalizePrdWorkdirs(scoped, repoRoot, workspacePackages(repoRoot), (path) => existsSync(path));
+  assertInRepo(placed.prd);
 
   return {
     prd: placed.prd,
@@ -218,7 +232,6 @@ export function compilePrd(specContent, { feature, repoRoot, project, branch = `
       textOutsideStories: outside,
       respelledPaths: placed.respelled,
       unownedModifies: modified.orphans,
-      rejectedModifies: modified.invalidPaths,
     },
   };
 }
