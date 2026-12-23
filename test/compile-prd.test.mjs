@@ -173,6 +173,36 @@ test("refuses what it would otherwise have to guess", () => {
   for (const [text, expected] of cases) assert.throws(() => compile(text), expected);
 });
 
+const UNSAFE = ["../secrets.txt", "src/../../x.ts", "/etc/passwd", "C:\\\\x.ts", "\\\\\\\\host\\\\x.ts", "..\\\\x.ts"];
+
+test("refuses declared paths that leave the repo", () => {
+  for (const path of UNSAFE) {
+    for (const list of ["Context Files", "Creates"]) {
+      const text = spec(`${ONE}\n\n### ${list}\n\n**US-001**\n- \`${path}\` — x`, "### US-001\n- [unit] a");
+      assert.throws(() => compile(text), /US-001.*outside the repo/, `${list} ${path}`);
+    }
+  }
+  for (const workdir of ["../other", "/srv/app"]) {
+    const text = spec(ONE.replace("No dependencies.", `Workdir: \`${workdir}\`\nNo dependencies.`), "### US-001\n- [unit] a");
+    assert.throws(() => compile(text), /US-001.*outside the repo/, workdir);
+  }
+  const catchAll = spec(`${ONE}\n\n### Context Files\n\n**US-001**\n- \`api/[...].ts\` — x`, "### US-001\n- [unit] a");
+  assert.equal(compile(catchAll).prd.userStories[0].contextFiles[0], "api/[...].ts");
+});
+
+test("check refuses unsafe paths added after the compile", () => {
+  const text = spec(ONE, "### US-001\n- [unit] a");
+  const repo = tempRepo();
+  const { prd } = compile(text, repo);
+  for (const entry of [...UNSAFE, { path: "../x.ts" }, 7]) {
+    for (const field of ["contextFiles", "expectedFiles"]) {
+      const copy = structuredClone(prd);
+      copy.userStories[0][field] = [entry];
+      assert.match(checkPrd(text, copy, { repoRoot: repo }).problems.join(), /outside the repo/, `${field} ${JSON.stringify(entry)}`);
+    }
+  }
+});
+
 test("check accepts added detail and rejects changed spec content", () => {
   const text = spec(ONE, "### US-001\n- [unit] a\n- [unit] b", "## Out of Scope\n\n- No paging.\n\n");
   const repo = tempRepo();
